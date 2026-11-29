@@ -28,6 +28,8 @@ public class BrickSpawner : MonoBehaviour
     [Server]
     public void ServerSpawnBricks()
     {
+        if (brickPrefab == null) return;
+
         GameObject[] oldBricks = GameObject.FindGameObjectsWithTag("Wall");
         foreach (var brick in oldBricks)
         {
@@ -88,7 +90,7 @@ public class BrickSpawner : MonoBehaviour
         if (Vector2.Distance(p, MapConfig.BaseLeft) < BaseSafeRadius) return true;
         if (Vector2.Distance(p, MapConfig.BaseRight) < BaseSafeRadius) return true;
 
-        // ±Ü¿ªÄÚ²¿Ëæ»ú¸ÖÇ½£¬·ÀÖ¹×©Ç½ºÍ¸ÖÇ½µþÔÚÒ»Æð
+        // ±ÜÈÃÒÑÓÐËæ»ú¸ÖÇ½£¬±ÜÃâ×©Ç½´©Í¸¸ÖÇ½µþÔÚÒ»Æð
         if (SteelWallSpawner.singleton != null &&
             SteelWallSpawner.singleton.IsNearRandomWall(p, SteelClearance)) return true;
 

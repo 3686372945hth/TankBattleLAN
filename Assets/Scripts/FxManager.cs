@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using Mirror;
 using UnityEngine;
 
@@ -7,6 +8,12 @@ public enum HitKind { Wall, Steel, Tank, Base }
 public class FxManager : MonoBehaviour
 {
     public static FxManager singleton;
+
+    [Tooltip("池内最多保留的闲置特效物体数量，超出后直接销毁")]
+    public int maxPooled = 20;
+
+    private readonly Queue<GameObject> pool = new Queue<GameObject>();
+    private Sprite cachedSprite;
 
     public static void EnsureExists()
     {
@@ -45,38 +52,15 @@ public class FxManager : MonoBehaviour
 
     IEnumerator HitRoutine(Vector3 pos, Color color, bool big)
     {
-        GameObject template = (SteelWallSpawner.singleton != null)
-            ? SteelWallSpawner.singleton.steelWallPrefab
-            : null;
+        Sprite sprite = ResolveSprite();
+        if (sprite == null) yield break;
 
-        GameObject fx;
-        SpriteRenderer sr;
+        GameObject fx = GetFromPool();
+        fx.transform.position = pos;
+        fx.SetActive(true);
 
-        if (template != null)
-        {
-            fx = Instantiate(template, pos, Quaternion.identity);
-            sr = fx.GetComponent<SpriteRenderer>();
-
-            // 特效副本不需要碰撞体，避免挡住后续子弹
-            Collider2D col = fx.GetComponent<Collider2D>();
-            if (col != null) Destroy(col);
-        }
-        else
-        {
-            fx = new GameObject("HitFx");
-            fx.layer = 0;
-            fx.transform.position = pos;
-
-            sr = fx.AddComponent<SpriteRenderer>();
-            sr.sprite = ResolveSprite();
-        }
-
-        if (sr == null)
-        {
-            Destroy(fx);
-            yield break;
-        }
-
+        SpriteRenderer sr = fx.GetComponent<SpriteRenderer>();
+        sr.sprite = sprite;
         sr.color = color;
         sr.sortingOrder = 20;
 
@@ -96,31 +80,73 @@ public class FxManager : MonoBehaviour
             yield return null;
         }
 
-        Destroy(fx);
+        ReturnToPool(fx);
+    }
+
+    GameObject GetFromPool()
+    {
+        while (pool.Count > 0)
+        {
+            GameObject item = pool.Dequeue();
+            if (item != null) return item;
+        }
+
+        GameObject fx = new GameObject("HitFx");
+        fx.layer = 0;
+        fx.AddComponent<SpriteRenderer>();
+        return fx;
+    }
+
+    void ReturnToPool(GameObject fx)
+    {
+        if (fx == null) return;
+
+        SpriteRenderer sr = fx.GetComponent<SpriteRenderer>();
+        if (sr != null) sr.color = Color.white;
+
+        fx.transform.localScale = Vector3.one;
+        fx.SetActive(false);
+
+        if (pool.Count < maxPooled)
+        {
+            pool.Enqueue(fx);
+        }
+        else
+        {
+            Destroy(fx);
+        }
     }
 
     Sprite ResolveSprite()
     {
+        if (cachedSprite != null) return cachedSprite;
+
         SpriteRenderer sr;
+
+        if (SteelWallSpawner.singleton != null && SteelWallSpawner.singleton.steelWallPrefab != null)
+        {
+            sr = SteelWallSpawner.singleton.steelWallPrefab.GetComponent<SpriteRenderer>();
+            if (sr != null && sr.sprite != null) { cachedSprite = sr.sprite; return cachedSprite; }
+        }
 
         if (NetworkManager.singleton != null && NetworkManager.singleton.playerPrefab != null)
         {
             sr = NetworkManager.singleton.playerPrefab.GetComponent<SpriteRenderer>();
-            if (sr != null && sr.sprite != null) return sr.sprite;
+            if (sr != null && sr.sprite != null) { cachedSprite = sr.sprite; return cachedSprite; }
         }
 
         TankController[] tanks = FindObjectsOfType<TankController>();
         foreach (TankController t in tanks)
         {
             sr = t.GetComponent<SpriteRenderer>();
-            if (sr != null && sr.sprite != null) return sr.sprite;
+            if (sr != null && sr.sprite != null) { cachedSprite = sr.sprite; return cachedSprite; }
         }
 
         Bullet[] bullets = FindObjectsOfType<Bullet>();
         foreach (Bullet b in bullets)
         {
             sr = b.GetComponent<SpriteRenderer>();
-            if (sr != null && sr.sprite != null) return sr.sprite;
+            if (sr != null && sr.sprite != null) { cachedSprite = sr.sprite; return cachedSprite; }
         }
 
         return null;

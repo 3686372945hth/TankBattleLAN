@@ -24,14 +24,14 @@ public class MenuManager : MonoBehaviour
 
     void Start()
     {
-        // 进入默认主菜单状态，先隐藏触屏操作面板
+        // 关闭默认菜单状态下显示的触屏控件
         if (TouchInputManager.singleton != null)
         {
             TouchInputManager.singleton.gameObject.SetActive(false);
         }
     }
 
-    // 创建房间按钮事件
+    // 点击建房按钮
     public void OnClickHost()
     {
         if (networkStarting) return;
@@ -56,7 +56,7 @@ public class MenuManager : MonoBehaviour
         }
     }
 
-    // 加入房间按钮事件
+    // 点击加入按钮
     public void OnClickJoin()
     {
         if (networkStarting) return;
@@ -81,7 +81,7 @@ public class MenuManager : MonoBehaviour
         }
 
         networkStarting = true;
-        SetTip("正在连接...");
+        SetTip("正在加入...");
 
         try
         {
@@ -91,15 +91,15 @@ public class MenuManager : MonoBehaviour
         catch (System.Exception e)
         {
             networkStarting = false;
-            SetTip("连接失败: " + e.Message);
+            SetTip("加入失败: " + e.Message);
         }
     }
 
-    // 连接成功后隐藏菜单，同时隐藏触屏操作面板
+    // 连接成功后隐藏菜单，同时关闭触屏控件
     public void HideMenu()
     {
         networkStarting = false;
-        mainMenuPanel.SetActive(false);
+        if (mainMenuPanel != null) mainMenuPanel.SetActive(false);
 
         if (TouchInputManager.singleton != null)
         {
@@ -107,11 +107,11 @@ public class MenuManager : MonoBehaviour
         }
     }
 
-    // 连接失败 / 被拒绝时回到主菜单并提示
+    // 连接失败 / 被拒绝时回到菜单并提示
     public void ShowConnectFailed()
     {
         networkStarting = false;
-        mainMenuPanel.SetActive(true);
+        if (mainMenuPanel != null) mainMenuPanel.SetActive(true);
 
         if (TouchInputManager.singleton != null)
         {

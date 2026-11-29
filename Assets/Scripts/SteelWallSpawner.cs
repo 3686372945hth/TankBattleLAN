@@ -8,17 +8,17 @@ public class SteelWallSpawner : MonoBehaviour
     [Header("钢墙预制体")]
     public GameObject steelWallPrefab;
 
-    [Header("边框钢墙尺寸")]
+    [Header("边界墙尺寸")]
     public float wallUnitSize = 1f;
 
-    [Header("内部随机钢墙")]
-    [Tooltip("随机钢墙数量")]
+    [Header("内部随机墙")]
+    [Tooltip("随机墙数量")]
     public int randomWallCount = 40;
 
-    [Tooltip("随机钢墙之间的最小中心距，需大于坦克宽度")]
+    [Tooltip("随机墙之间最小间距，避免重叠堵死")]
     public float randomWallSpacing = 2.2f;
 
-    [Tooltip("离开出生点 / 基地的最小距离")]
+    [Tooltip("出生点 / 基地的最小避让距离")]
     public float keyPointClearance = 3f;
 
     [Tooltip("离地图边界的最小距离")]
@@ -42,10 +42,11 @@ public class SteelWallSpawner : MonoBehaviour
         singleton = this;
     }
 
-    // 外围钢墙边界，服务端和客户端各自调用，位置完全一致
+    // 生成钢墙边界，主机和客户端各自生成，位置完全一致
     public void SpawnBorder()
     {
         if (borderSpawned) return;
+        if (steelWallPrefab == null) return;
         borderSpawned = true;
 
         foreach (GameObject old in borderObjects)
@@ -78,10 +79,11 @@ public class SteelWallSpawner : MonoBehaviour
         }
     }
 
-    // 内部随机钢墙，两端用同一个 seed 生成同一批位置；种子晚到时可清旧重生成
+    // 内部随机墙：按同一个 seed 生成同一套位置，客户端收到种子后复现
     public void SpawnRandomWalls(int seed)
     {
         if (seed == randomSeed && randomSpawned) return;
+        if (steelWallPrefab == null) return;
 
         ClearRandomWalls();
         randomSeed = seed;
@@ -96,7 +98,7 @@ public class SteelWallSpawner : MonoBehaviour
         }
     }
 
-    // 砖墙生成时用来避让
+    // 砖墙摆放时避让随机墙
     public bool IsNearRandomWall(Vector2 p, float radius)
     {
         foreach (Vector2 w in randomPositions)
@@ -116,7 +118,7 @@ public class SteelWallSpawner : MonoBehaviour
         randomPositions.Clear();
     }
 
-    // 纯计算，服务端和客户端算出来的结果必须完全一致
+    // 确定性随机，主机和客户端用同一套算法保证布局一致
     List<Vector2> BuildRandomPositions(int seed)
     {
         List<Vector2> result = new List<Vector2>();
@@ -158,7 +160,7 @@ public class SteelWallSpawner : MonoBehaviour
     }
 }
 
-// 跨平台确定性的线性同余随机，避免 UnityEngine.Random 在 PC / Android 上序列不一致
+// 跨平台确定性随机，避免 UnityEngine.Random 在 PC / Android 上结果不一致
 public class LcgRandom
 {
     private uint state;
