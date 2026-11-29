@@ -11,7 +11,7 @@ public class TankController : NetworkBehaviour
     [SyncVar]
     public int playerSlot = -1;
 
-    // 地图种子：两端用同一个 seed 生成同一套布局
+    // 地图种子，两端同一个 seed 生成同一套墙
     [SyncVar(hook = nameof(OnMapSeedChanged))]
     public int mapSeed = 0;
 
@@ -23,10 +23,13 @@ public class TankController : NetworkBehaviour
     public float keyboardRotateSpeed = 180f;
     public float joystickRotateSpeed = 480f;
 
-    [Header("射击参数")]
+    [Header("开火参数")]
     public GameObject bulletPrefab;
     public Transform firePoint;
     public float fireCooldown = 0.5f;
+
+    // 是否为服务端 AI 机器人（无网络连接）
+    [HideInInspector] public bool IsBot;
 
     [SyncVar(hook = nameof(OnMatchResultChanged))]
     private int matchResult = ResultNone;
@@ -44,6 +47,13 @@ public class TankController : NetworkBehaviour
     private float rotateInput;
 
     public bool IsCountingDown => countdownStage >= 1 && countdownStage < 4;
+
+    // ===== 诊断用只读属性（定位完成后可保留，不影响逻辑）=====
+    public bool DebugFrozen => IsFrozen();
+    public bool DebugRbMissing => rb == null;
+    public bool DebugJoystick => useJoystickMode;
+    public float DebugMoveInput => moveInput;
+    public float DebugRotateInput => rotateInput;
 
     void Awake()
     {
@@ -120,11 +130,11 @@ public class TankController : NetworkBehaviour
         }
         else if (newValue == ResultWin)
         {
-            resultStr = "对手被击毁了";
+            resultStr = "你摧毁了敌方目标";
         }
         else
         {
-            resultStr = "你被击毁了";
+            resultStr = "你被摧毁了";
         }
 
         if (GameManager.singleton != null)
@@ -149,16 +159,16 @@ public class TankController : NetworkBehaviour
 
     void Update()
     {
-        if (!isLocalPlayer) return;
+        if (!isLocalPlayer && !IsBot) return;
         if (IsFrozen()) return;
 
-        HandleInput();
+        if (isLocalPlayer) HandleInput();
         HandleShootInput();
     }
 
     void FixedUpdate()
     {
-        if (!isLocalPlayer) return;
+        if (!isLocalPlayer && !IsBot) return;
 
         if (IsFrozen())
         {
@@ -215,6 +225,8 @@ public class TankController : NetworkBehaviour
 
     void HandleShootInput()
     {
+        if (!isLocalPlayer) return;
+
         if (Input.GetKeyDown(KeyCode.Space))
         {
             TryFire();
@@ -232,18 +244,56 @@ public class TankController : NetworkBehaviour
     [Command]
     void CmdFire()
     {
-        // 服务端兜底：对局已结束，不再生成子弹
+        ServerFire();
+    }
+
+    // 服务端本地驱动：供 AI 写入前进 / 转向输入，绕开 Command
+    [Server]
+    public void ServerDrive(float move, float rotate)
+    {
+        useJoystickMode = false;
+        moveInput = move;
+        rotateInput = rotate;
+    }
+
+    // AI 开火：冷却由 BotController 计时；这里再加一道服务端冷却兜底，跳过玩家本地冷却
+    [Server]
+    public void ServerBotFire()
+    {
         if (GameManager.singleton != null && GameManager.singleton.isGameOver) return;
 
-        // 本人已阵亡，不再开火
         TankHealth health = GetComponent<TankHealth>();
         if (health != null && health.isDead) return;
 
-        // 服务端独立冷却，防止客户端绕过本地冷却连发
+        // 服务端冷却兜底，防止任何路径绕过连发
         if (Time.time - lastServerFireTime < fireCooldown) return;
         lastServerFireTime = Time.time;
 
+        FireBullet();
+    }
+
+    void ServerFire()
+    {
+        // 对局状态与阵亡兜底
+        if (GameManager.singleton != null && GameManager.singleton.isGameOver) return;
+
+        TankHealth health = GetComponent<TankHealth>();
+        if (health != null && health.isDead) return;
+
+        // 服务端射击冷却，防止客户端连发绕过
+        if (Time.time - lastServerFireTime < fireCooldown) return;
+        lastServerFireTime = Time.time;
+
+        FireBullet();
+    }
+
+    void FireBullet()
+    {
         GameObject bullet = Instantiate(bulletPrefab, firePoint.position, firePoint.rotation);
+
+        Bullet bulletComp = bullet.GetComponent<Bullet>();
+        if (bulletComp != null) bulletComp.ownerSlot = playerSlot;
+
         NetworkServer.Spawn(bullet, connectionToClient);
 
         Rigidbody2D bulletRb = bullet.GetComponent<Rigidbody2D>();

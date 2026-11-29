@@ -9,7 +9,7 @@ public class TankHealth : NetworkBehaviour
     [SyncVar(hook = nameof(OnDeadChanged))]
     public bool isDead;
 
-    // 只初始化一次，避免对象重发（所有权变化）时把血回满
+    // 只初始化一次，避免客户端血量被服务端权值覆盖
     private bool healthInitialized;
 
     public override void OnStartServer()
@@ -24,9 +24,9 @@ public class TankHealth : NetworkBehaviour
     }
 
     [Server]
-    public void TakeDamage(int damage, NetworkConnectionToClient attackerConn)
+    public void TakeDamage(int damage, int attackerSlot)
     {
-        // 已阵亡不再受击，血量不扣成负数
+        // 已阵亡或对局已结束不再扣血
         if (isDead) return;
         if (GameManager.singleton != null && GameManager.singleton.isGameOver) return;
 
@@ -38,7 +38,7 @@ public class TankHealth : NetworkBehaviour
 
             if (GameManager.singleton != null)
             {
-                GameManager.singleton.ServerEndGame(attackerConn);
+                GameManager.singleton.ServerEndGame(attackerSlot);
             }
         }
     }
@@ -50,7 +50,7 @@ public class TankHealth : NetworkBehaviour
         TankController tc = GetComponent<TankController>();
         if (tc != null) tc.SetDeadVisual();
 
-        // 尸体不再参与碰撞，避免子弹继续打尸体
+        // 阵亡后关闭所有碰撞体，避免尸体继续阻挡子弹与路径
         Collider2D[] cols = GetComponentsInChildren<Collider2D>();
         foreach (Collider2D col in cols)
         {

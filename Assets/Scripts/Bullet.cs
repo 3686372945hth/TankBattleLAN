@@ -5,6 +5,9 @@ public class Bullet : NetworkBehaviour
 {
     public int damage = 1;
 
+    // 发射方槽位，服务端记录归属；AI 无连接也能据此判胜负
+    public int ownerSlot = -1;
+
     private const float LifeTime = 2f;
 
     private bool resolved;
@@ -56,9 +59,9 @@ public class Bullet : NetworkBehaviour
             resolved = true;
 
             TankHealth health = other.GetComponent<TankHealth>();
-            if (health != null && connectionToClient != null)
+            if (health != null)
             {
-                health.TakeDamage(damage, connectionToClient);
+                health.TakeDamage(damage, ownerSlot);
             }
 
             LocalHitFx(transform.position, HitKind.Tank);
@@ -70,35 +73,15 @@ public class Bullet : NetworkBehaviour
             resolved = true;
 
             Base baseObj = other.GetComponent<Base>();
-            if (baseObj != null && connectionToClient != null)
+            if (baseObj != null)
             {
                 baseObj.MarkDestroyed();
 
-                int shooterSlot = GetSlotOf(connectionToClient);
-                NetworkConnectionToClient winnerConn = null;
-
-                if (baseObj.ownerSlot != shooterSlot)
+                if (GameManager.singleton != null)
                 {
-                    winnerConn = connectionToClient;
-                }
-                else
-                {
-                    foreach (NetworkConnectionToClient conn in NetworkServer.connections.Values)
-                    {
-                        if (conn == null || conn.identity == null) continue;
-                        if (conn.connectionId == connectionToClient.connectionId) continue;
-
-                        if (GetSlotOf(conn) != shooterSlot)
-                        {
-                            winnerConn = conn;
-                            break;
-                        }
-                    }
-                }
-
-                if (winnerConn != null && GameManager.singleton != null)
-                {
-                    GameManager.singleton.ServerEndGame(winnerConn);
+                    // 打对方基地：攻击方胜；打自己基地：对方胜（自己判负）
+                    int winnerSlot = baseObj.ownerSlot != ownerSlot ? ownerSlot : 1 - ownerSlot;
+                    GameManager.singleton.ServerEndGame(winnerSlot);
                 }
             }
 
@@ -121,13 +104,6 @@ public class Bullet : NetworkBehaviour
         LocalHitFx(pos, (HitKind)kind);
     }
 
-    int GetSlotOf(NetworkConnectionToClient conn)
-    {
-        if (conn == null || conn.identity == null) return -1;
-        TankController tank = conn.identity.GetComponent<TankController>();
-        return tank != null ? tank.playerSlot : -1;
-    }
-
     bool IsHittable(Collider2D other)
     {
         return other.CompareTag("Wall")
@@ -138,9 +114,8 @@ public class Bullet : NetworkBehaviour
 
     bool IsOwnTankOnServer(Collider2D other)
     {
-        if (connectionToClient == null) return false;
-        NetworkIdentity id = other.GetComponent<NetworkIdentity>();
-        return id != null && id.connectionToClient == connectionToClient;
+        TankController otherTank = other.GetComponent<TankController>();
+        return otherTank != null && otherTank.playerSlot == ownerSlot;
     }
 
     bool IsOwnTankOnClient(Collider2D other)

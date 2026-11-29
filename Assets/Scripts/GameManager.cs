@@ -15,10 +15,10 @@ public class GameManager : MonoBehaviour
     public TMP_Text resultText;
 
     [Header("调试")]
-    [Tooltip("在屏幕左上角显示每台坦克的血量，仅调试时开启")]
+    [Tooltip("在屏幕角落显示每台坦克血量，便于调试，正式版本关闭")]
     public bool showDebugHp = false;
 
-    [Tooltip("在关键流程打印详细日志，排查问题时开启")]
+    [Tooltip("在关键节点打印详细日志，排查问题时再开")]
     public bool verboseLog = false;
 
     [System.NonSerialized] public bool isGameOver;
@@ -41,7 +41,7 @@ public class GameManager : MonoBehaviour
         }
         singleton = this;
 
-        // 强制关闭调试面板与详细日志，避免场景里勾选的旧值残留
+        // 强制关闭调试面板与详细日志，避免误开影响正式表现
         showDebugHp = false;
         verboseLog = false;
 
@@ -115,7 +115,7 @@ public class GameManager : MonoBehaviour
         {
             nextHeartbeat = Time.unscaledTime + 0.5f;
             Vector3 mp = Input.mousePosition;
-            Debug.Log("[GM] 鼠标 位置=(" + mp.x + "," + mp.y + ")"
+            Debug.Log("[GM] 鼠标位置=(" + mp.x + "," + mp.y + ")"
                       + " 左键=" + Input.GetMouseButton(0)
                       + " 触摸=" + Input.touchCount
                       + " EventSystem=" + (EventSystem.current != null));
@@ -133,7 +133,7 @@ public class GameManager : MonoBehaviour
         }
     }
 
-    // 调试用：在屏幕左上角显示每台坦克的血量
+    // 调试用：在屏幕角落显示每台坦克血量
     void OnGUI()
     {
         if (!showDebugHp) return;
@@ -160,7 +160,7 @@ public class GameManager : MonoBehaviour
         if (!NetworkServer.active) return;
         matchStarted = true;
 
-        if (verboseLog) Debug.Log("[GM] 对局开始，准备进入倒数");
+        if (verboseLog) Debug.Log("[GM] 对局开始，准备倒数开局");
 
         if (countdownRoutine != null) StopCoroutine(countdownRoutine);
         countdownRoutine = StartCoroutine(ServerCountdownRoutine());
@@ -182,16 +182,15 @@ public class GameManager : MonoBehaviour
 
     void SetAllTanksStage(int stage)
     {
-        foreach (NetworkConnectionToClient conn in NetworkServer.connections.Values)
+        // 遍历所有坦克（含服务端 AI），同步倒数冻结阶段
+        TankController[] tanks = FindObjectsOfType<TankController>();
+        foreach (TankController tank in tanks)
         {
-            if (conn == null || conn.identity == null) continue;
-
-            TankController tank = conn.identity.GetComponent<TankController>();
-            if (tank != null) tank.countdownStage = stage;
+            tank.countdownStage = stage;
         }
     }
 
-    // 通过 SyncVar hook 在客户端触发，刷新本地的倒数显示
+    // 通过 SyncVar hook 在客户端本地刷新倒数文字展示
     public void SetCountdownStage(int stage)
     {
         if (countdownText == null) return;
@@ -213,7 +212,7 @@ public class GameManager : MonoBehaviour
         }
         else if (stage == 4)
         {
-            ShowCountdown("开战");
+            ShowCountdown("出发");
             if (SfxManager.singleton != null) SfxManager.singleton.PlayGo();
 
             if (hideCountdownRoutine != null) StopCoroutine(hideCountdownRoutine);
@@ -237,7 +236,7 @@ public class GameManager : MonoBehaviour
         if (countdownText != null) countdownText.gameObject.SetActive(false);
     }
 
-    // 对局结束时停止仍在进行的倒数协程
+    // 对局结束时停止倒数，避免残留倒计时协议
     void StopCountdown()
     {
         if (countdownRoutine != null)
@@ -247,7 +246,8 @@ public class GameManager : MonoBehaviour
         }
     }
 
-    public void ServerEndGame(NetworkConnectionToClient winnerConn)
+    // 服务端按胜方槽位结算：槽位一致判胜，其余判负（AI 无连接也能结算）
+    public void ServerEndGame(int winnerSlot)
     {
         if (!NetworkServer.active) return;
         if (serverEnded) return;
@@ -257,20 +257,20 @@ public class GameManager : MonoBehaviour
 
         if (verboseLog)
         {
-            Debug.Log("[GM] ServerEndGame 胜者连接="
-                      + (winnerConn != null ? winnerConn.connectionId.ToString() : "null"));
+            Debug.Log("[GM] ServerEndGame 胜方槽位=" + winnerSlot);
         }
 
-        foreach (NetworkConnectionToClient conn in NetworkServer.connections.Values)
+        TankController[] tanks = FindObjectsOfType<TankController>();
+        foreach (TankController tank in tanks)
         {
-            if (conn == null || conn.identity == null) continue;
-
-            TankController tank = conn.identity.GetComponent<TankController>();
-            if (tank == null) continue;
-
-            tank.ServerSetMatchResult(conn == winnerConn
-                ? TankController.ResultWin
-                : TankController.ResultLose);
+            if (tank.playerSlot == winnerSlot)
+            {
+                tank.ServerSetMatchResult(TankController.ResultWin);
+            }
+            else
+            {
+                tank.ServerSetMatchResult(TankController.ResultLose);
+            }
         }
     }
 
@@ -319,14 +319,14 @@ public class GameManager : MonoBehaviour
         isGameOver = true;
         nextHeartbeat = 0f;
 
-        // 结算时禁用触屏操作面板，避免开火按钮与返回菜单按钮同时响应
+        // 结算时关闭触屏操作面板，避免开火按钮挡住返回菜单按钮
         if (TouchInputManager.singleton != null && TouchInputManager.singleton.gameObject.activeSelf)
         {
             TouchInputManager.singleton.gameObject.SetActive(false);
-            if (verboseLog) Debug.Log("[GM] 已禁用触屏输入");
+            if (verboseLog) Debug.Log("[GM] 已关闭触屏面板");
         }
 
-        // 结算面板置顶，并保证整面板可点击，点击任意位置返回菜单
+        // 把结算面板提到最前，保证它覆盖在所有界面与按钮之上
         if (gameOverPanel != null)
         {
             gameOverPanel.transform.SetAsLastSibling();
@@ -343,7 +343,7 @@ public class GameManager : MonoBehaviour
             panelButton.onClick.RemoveAllListeners();
             panelButton.onClick.AddListener(ReturnToMenu);
 
-            if (verboseLog) Debug.Log("[GM] 已绑定结算面板按钮");
+            if (verboseLog) Debug.Log("[GM] 已挂载结算面板按钮");
         }
 
         if (resultText != null)
@@ -354,12 +354,12 @@ public class GameManager : MonoBehaviour
             if (state == TankController.ResultWin) head = "胜利";
             else if (state == TankController.ResultLose) head = "失败";
 
-            // 对手退出时没有标题，直接显示副标题；其余情况标题 + 副标题
+            // 对手退出时没有胜负标题，直接展示副标题；其余情况标题 + 副标题
             resultText.text = head.Length > 0 ? head + "\n" + resultStr : resultStr;
         }
     }
 
-    // 点击按钮 / 点屏幕返回菜单；防重入，场景被禁用时走同步兜底
+    // 结算按钮 / 点击屏幕回主菜单；退出网络与切场景同时进行
     public void ReturnToMenu()
     {
         if (returning) return;
@@ -367,12 +367,12 @@ public class GameManager : MonoBehaviour
 
         CustomNetworkManager.quitting = true;
 
-        // 组件尚未激活时，等待期间 Mirror 可能已经清理禁用，无法走协程，直接同步处理
+        // 若物体已停用，等待 Mirror 可能已经清理完毕，无法再协议，直接同步切场景
         if (!isActiveAndEnabled)
         {
-            if (verboseLog) Debug.Log("[GM] 组件未激活，走同步返回");
+            if (verboseLog) Debug.Log("[GM] 物体已停用，直接同步切场景");
 
-            if (resultText != null) resultText.text = "正在返回菜单";
+            if (resultText != null) resultText.text = "正在返回主菜单";
 
             StopNetworkSafe();
             TryLoadSceneSync();
@@ -389,7 +389,7 @@ public class GameManager : MonoBehaviour
             NetworkManager nm = NetworkManager.singleton;
             if (verboseLog)
             {
-                Debug.Log("[GM] 停止网络前 clientActive=" + NetworkClient.active
+                Debug.Log("[GM] 停止前 clientActive=" + NetworkClient.active
                           + " serverActive=" + NetworkServer.active);
             }
 
@@ -408,7 +408,7 @@ public class GameManager : MonoBehaviour
 
     System.Collections.IEnumerator ReturnRoutine()
     {
-        if (resultText != null) resultText.text = "正在返回菜单";
+        if (resultText != null) resultText.text = "正在返回主菜单";
 
         StopNetworkSafe();
 
@@ -420,7 +420,7 @@ public class GameManager : MonoBehaviour
 
         if (verboseLog)
         {
-            Debug.Log("[GM] 停止网络后 clientActive=" + NetworkClient.active
+            Debug.Log("[GM] 停止后 clientActive=" + NetworkClient.active
                       + " serverActive=" + NetworkServer.active);
         }
 
@@ -436,17 +436,17 @@ public class GameManager : MonoBehaviour
 
             if (verboseLog)
             {
-                Debug.Log("[GM] 加载场景 name=" + sceneName + " index=" + sceneIndex);
+                Debug.Log("[GM] 回主菜单 name=" + sceneName + " index=" + sceneIndex);
             }
 
             if (sceneIndex >= 0) SceneManager.LoadScene(sceneIndex);
             else SceneManager.LoadScene(sceneName);
 
-            if (verboseLog) Debug.Log("[GM] LoadScene 已调用");
+            if (verboseLog) Debug.Log("[GM] LoadScene 已触发");
         }
         catch (System.Exception e)
         {
-            Debug.LogError("[GM] 加载场景异常: " + e);
+            Debug.LogError("[GM] 回主菜单异常: " + e);
             if (resultText != null) resultText.text = "返回菜单失败: " + e.Message;
             returning = false;
         }
